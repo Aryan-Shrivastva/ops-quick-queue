@@ -70,7 +70,7 @@ Show each agent's used and remaining capacity in the UI, so the coordinator can 
 
 ## Screenshot
 
-![Queue after running assignment](docs/queue_effort.png)
+![Queue after running assignment](docs/queue_effort3.png)
 
 ## Status
 
