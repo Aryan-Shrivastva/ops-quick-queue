@@ -16,3 +16,8 @@ test.each([
 ])("reject %o", (bad)=>{
     expect(requestSchema.safeParse({...valid, ...bad}).success).toBe(false);
 });
+
+test("effort limit is 5", () => {
+  expect(requestSchema.safeParse({ ...valid, effortPoints: 5 }).success).toBe(true);
+  expect(requestSchema.safeParse({ ...valid, effortPoints: 6 }).success).toBe(false);
+});

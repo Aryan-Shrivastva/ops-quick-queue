@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# QuickOps queue
 
-## Getting Started
+A small request queue for a coordinator. Requests can be added, filtered and assigned to three agents based on skill and capacity.
 
-First, run the development server:
+Built with Next.js, TypeScript and SQLite.
+
+## Setup
+
+Requires Node 22.12+ or 24.
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Other commands:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm test
+npm run lint
+npm run build && npm start
+```
 
-## Learn More
+The database file `quickops.db` is created on first use and loaded from `data/seed.json`. To reset, stop the server and delete `quickops.db*`.
 
-To learn more about Next.js, take a look at the following resources:
+## API
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/agents` | List agents |
+| GET | `/api/requests` | List requests with assignment or reason |
+| POST | `/api/requests` | Create a request |
+| POST | `/api/assignments/run` | Run assignment |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Example body for creating a request:
 
-## Deploy on Vercel
+```json
+{ "title": "Fix login", "priority": 1, "skill": "api", "effortPoints": 2 }
+```
+`title` is 3-120 characters, `priority` is 1, 2 or 3, `skill` is `api`, `ui`, `data` or `security`, and `effortPoints` is an integer from 1 to 5.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Invalid input returns `400` with the failing fields.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Design Notes
+
+### Data model
+- `agents`: id, name, skills (JSON text), capacityPoints
+- `requests`: id, title, priority, createdAt, skill, effortPoints, assignedAgentId, unassignedReason
+
+Remaining capacity is calculated from assigned requests instead of being stored, so the two cannot disagree.
+
+### Algorithm
+1. Subtract already assigned effort from each agent's capacity.
+2. Sort unassigned requests by priority, then creation time, then ID.
+3. For each request, pick an agent with the skill and enough capacity. The one with the most capacity left wins, with ties going to the lowest ID.
+4. Otherwise record `no_matching_skill` or `no_capacity`.
+
+The logic is a pure function in `src/lib/assign.ts`, so it is tested without a database. A run reads and writes inside one transaction.
+
+### Assumptions
+- Unassigned requests are checked again on every run.
+- Titles are trimmed before the length check.
+- Unknown fields are rejected, so a client cannot set an assignment.
+- New requests get a UUID as their ID.
+
+### Improvement with more time
+Show each agent's used and remaining capacity in the UI, so the coordinator can see why a request did not fit.
+
+## Screenshot
+
+![Queue after running assignment](docs/queue.png)
+
+## Status
+
+- Incomplete items: none
+- Time spent: 4.5 hours

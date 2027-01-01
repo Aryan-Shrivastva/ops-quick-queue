@@ -1,69 +1,174 @@
-import Image from "next/image";
+"use client";
+
+import {useEffect, useState} from "react";
+
+type Agent = {id: string; name: string};
+type Item = {
+  id: string;
+  title: string;
+  priority: number;
+  skill: string;
+  effortPoints: number;
+  assignedAgentId: string | null;
+  unassignedReason: string | null;
+};
+
+const PRIORITY: Record<number, string> = { 1: "High", 2: "Medium", 3: "Low" };
+const REASON: Record<string, string> = {
+  no_matching_skill: "No agent has this skill",
+  no_capacity: "No eligible agent has enough capacity",
+};
+
+async function api(url: string, init?: RequestInit) {
+  const res = await fetch(url, init);
+  const data = await res.json();
+  if (!res.ok) {
+    const issues = data.issues?.map(
+      (i: { path: string[]; message: string }) => `${i.path.join(".")}: ${i.message}`
+    );
+    throw new Error(issues?.join(", ") ?? "Request failed");
+  }
+  return data;
+}
+
+const fetchQueue = () =>
+  Promise.all([api("/api/agents"), api("/api/requests")]) as Promise<[Agent[], Item[]]>;
 
 export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [priority, setPriority] = useState("all");
+  const [status, setStatus] = useState("all");
+
+  function show([a, r]: [Agent[], Item[]]) {
+    setAgents(a);
+    setItems(r);
+  }
+
+  useEffect(() => {
+    fetchQueue()
+      .then(show).catch(() => setMessage("Could not load the queue"))
+      .finally(() => setLoading(false));
+  },[]);
+
+  async function act(work: () => Promise<string>) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const text = await work();
+      show(await fetchQueue());
+      setMessage(text);
+    } catch (e) {
+      setMessage(`Failed: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const run = () =>
+    act(async () => {
+      const result = await api("/api/assignments/run", { method: "POST" });
+      const [, latest] = await fetchQueue();
+      const why = latest
+        .filter((r) => !r.assignedAgentId).map((r) => `${r.title}: ${REASON[r.unassignedReason ?? ""]}`);
+      return [`Assigned ${result.assignedCount}.`, ...why].join("\n");
+    });
+
+  function add(e: { preventDefault(): void; currentTarget: HTMLFormElement }) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    act(async () => {
+      await api("/api/requests", {
+        method: "POST",
+        body: JSON.stringify({
+          title: data.get("title"),
+          skill: data.get("skill"),
+          priority: Number(data.get("priority")),
+          effortPoints: Number(data.get("effortPoints")),
+        }),
+      });
+      form.reset();
+      return "Request added";
+    });
+  }
+
+  const visible = items.filter(
+    (r) =>
+      (priority === "all" || r.priority === Number(priority)) &&
+      (status === "all" || (status === "assigned") === Boolean(r.assignedAgentId))
+  );
+
+    return (
+    <main>
+      <h1>QuickOps queue</h1>
+
+      <form onSubmit={add} className="add-form">
+        <label className="title">
+          Title
+          <input name="title" required minLength={3} maxLength={120} />
+        </label>
+        <label>
+          Priority
+          <select name="priority">
+            {[1, 2, 3].map((p) => <option key={p} value={p}>{PRIORITY[p]}</option>)}
+          </select>
+        </label>
+        <label>
+          Skill
+          <select name="skill">
+            {["api", "ui", "data", "security"].map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </label>
+        <label>
+          Effort (1-5)
+          <input name="effortPoints" type="number" min={1} max={5} defaultValue={1} required />
+        </label>
+        <button disabled={busy}>Add request</button>
+      </form>
+
+      <div className="toolbar">
+        <select aria-label="Priority filter" value={priority} onChange={(e) => setPriority(e.target.value)}>
+          <option value="all">All priorities</option>
+          {[1, 2, 3].map((p) => <option key={p} value={p}>{PRIORITY[p]}</option>)}
+        </select>
+        <select aria-label="Assignment filter" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="all">All requests</option>
+          <option value="assigned">Assigned</option>
+          <option value="unassigned">Unassigned</option>
+        </select>
+        <button onClick={run} disabled={busy}>
+          {busy ? "Working..." : "Run assignment"}
+        </button>
+      </div>
+      <p role="status" className="message">{message}</p>
+
+      {loading ? (
+        <p>Loading...</p>
+      ) : visible.length === 0 ? (
+        <p>No requests to show.</p>
+      ) : (
+        <ul className="queue">
+          {visible.map((r) => (
+            <li key={r.id}>
+              <strong>{r.title}</strong>
+              <div>
+                {r.id.slice(0, 8)} · {PRIORITY[r.priority]} priority · {r.skill} · effort {r.effortPoints}
+              </div>
+              <div>
+                {r.assignedAgentId
+                  ? `Assigned to ${agents.find((a) => a.id === r.assignedAgentId)?.name}`
+                  : r.unassignedReason
+                    ? `Unassigned: ${REASON[r.unassignedReason]}`
+                    : "Not run yet"}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
   );
 }
