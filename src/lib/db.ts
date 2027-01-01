@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import seed from "../../data/seed.json"
 
-export function createDb(path = "qucikops.db"){
+export function createDb(path = "quickops.db"){
     const db = new Database(path);
     db.pragma("journal_mode = WAL");
     db.pragma("foreign_keys = ON");
